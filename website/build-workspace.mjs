@@ -8,7 +8,7 @@ await mkdir('dist/server',{recursive:true});await mkdir('dist/.openai',{recursiv
 const assets={};
 for(const file of await readdir('web_assets',{recursive:true})){
  if(!(await stat(path.join('web_assets',file))).isFile()||['phase1-index.json','research-index.json','index.html'].includes(file))continue;
- const type=file.endsWith('.html')?'text/html;charset=utf-8':file.endsWith('.css')?'text/css;charset=utf-8':/\.m?js$/.test(file)?'text/javascript;charset=utf-8':file.endsWith('.woff2')?'font/woff2':file.endsWith('.svg')?'image/svg+xml':'application/json;charset=utf-8';
+ const type=file.endsWith('.pdf')?'application/pdf':file.endsWith('.html')?'text/html;charset=utf-8':file.endsWith('.css')?'text/css;charset=utf-8':/\.m?js$/.test(file)?'text/javascript;charset=utf-8':file.endsWith('.woff2')?'font/woff2':file.endsWith('.svg')?'image/svg+xml':'application/json;charset=utf-8';
  assets['/'+file]={data:(await readFile(path.join('web_assets',file))).toString('base64'),mime:type};
 }
 assets['/']={data:(await readFile('web_assets/workspace.html')).toString('base64'),mime:'text/html;charset=utf-8'};
@@ -30,6 +30,11 @@ export default {async fetch(request,env,ctx){
  if(p.startsWith('/api/'))return api(request,env,CORPUS);
  if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
  const item=ASSETS[p==='/index.html'?'/':p];if(!item)return new Response('Not found',{status:404,headers:SECURITY});
+ if(item.mime==='application/pdf'&&/^\\/examples\\/[A-Za-z0-9_-]+\\.pdf$/.test(p)){
+  const bytes=Uint8Array.from(atob(item.data),c=>c.charCodeAt(0));
+  const mode=url.searchParams.get('download')==='1'?'attachment':'inline';
+  return new Response(request.method==='HEAD'?null:bytes,{headers:{'Content-Type':'application/pdf','Content-Length':String(bytes.length),'Content-Disposition':mode+'; filename="'+p.split('/').pop()+'"','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'}});
+ }
  return new Response(request.method==='HEAD'?null:Uint8Array.from(atob(item.data),c=>c.charCodeAt(0)),{headers:{...SECURITY,'Content-Type':item.mime,'Cache-Control':p.startsWith('/vendor/')||p.startsWith('/fonts/')?'private, max-age=86400':'private, no-store'}});
 }};\n`);
 await writeFile('dist/.openai/hosting.json',await readFile('.openai/hosting.json'));

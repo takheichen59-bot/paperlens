@@ -91,6 +91,9 @@ await writeFile(dir+'/reading-specs.json',JSON.stringify(syntheticReadingRecords
             for text,head in [(f'SYNTHETIC batch {number}',True),*base_rows[1:]]:
                 p.insert_textbox(fitz.Rect(45,y,550,y+58),text,fontsize=14 if head else 11);y+=40 if head else 65
             batch_pdfs[f'9999.0000{number}v1']=d.tobytes();d.close()
+        samples=project/'web_assets/examples'
+        samples.mkdir(exist_ok=True)
+        (samples/'PaperLens-synthetic.pdf').write_bytes(batch_pdfs['9999.00001v1'])
         subprocess.run(['node', 'build-workspace.mjs'], cwd=project, check=True)
         invalid = fixture_dir / 'invalid.pdf'; invalid.write_bytes(b'This is a SYNTHETIC invalid PDF fixture, not a paper.')
         with socket.socket() as sock:
@@ -244,6 +247,19 @@ await writeFile(dir+'/reading-specs.json',JSON.stringify(syntheticReadingRecords
                         assert len(document)>=2
                         assert '中文文献阅读报告' in ''.join(p.get_text() for p in document)
                         assert 'synthetic-alpha' in ''.join(p.get_text() for p in document).lower()
+                    expect(page.locator('#pdf-status')).to_contain_text('已请求下载')
+                    page.locator('#pdf-open').click()
+                    page.locator('#pdf-canvas canvas').wait_for()
+                    page.locator('#pdf-next').click()
+                    expect(page.locator('#pdf-position')).to_contain_text('第 2 /')
+                    page.locator('#pdf-prev').click()
+                    expect(page.locator('#pdf-position')).to_contain_text('第 1 /')
+                    with page.expect_download() as manual_save:
+                        page.locator('#pdf-save-view').click()
+                    assert manual_save.value.path().read_bytes()==report_path.read_bytes()
+                    page.locator('#pdf-close').click()
+                    page.locator('#pdf-dismiss').click()
+                    results.append({'name':'A single-paper report stays available for in-page preview, paging and byte-identical manual save','status':'PASS'})
                     results.append({'name':'UI directly downloads a selectable PDF with a fixed reading framework, without a print popup','status':'PASS'})
                     page.locator('.detail-tabs [data-detail-tab="evidence"]').click()
                     page.locator('.evidence-entry').first.wait_for()
@@ -384,6 +400,15 @@ await writeFile(dir+'/reading-specs.json',JSON.stringify(syntheticReadingRecords
                         assert '主题对比' in direct_text and '原文题目' in direct_text
                     assert page.evaluate('location.hash')=='#discovery'
                     page.get_by_role('link',name='只看主题对比',exact=True).wait_for(timeout=120000)
+                    # Explicitly cancel the scripted save, as an embedded host might do.
+                    page.evaluate('''document.querySelector('#pdf-save').addEventListener('click',e=>e.preventDefault(),{once:true})''')
+                    page.locator('[data-action="download-ready-pdf"]').click()
+                    expect(page.locator('#pdf-open')).to_be_visible()
+                    with page.expect_download() as explicit_download:
+                        page.locator('#pdf-save').click()
+                    assert explicit_download.value.path().read_bytes()==direct_pdf.read_bytes()
+                    page.locator('#pdf-dismiss').click()
+                    results.append({'name':'An explicitly cancelled scripted download leaves a working user-clicked PDF link','status':'PASS'})
                     with page.expect_download(timeout=120000) as zip_download:
                         page.get_by_role('link',name='下载全部文件 ZIP',exact=True).click()
                     page.get_by_role('link',name='查看原文和详细记录',exact=True).click()
@@ -431,12 +456,33 @@ await writeFile(dir+'/reading-specs.json',JSON.stringify(syntheticReadingRecords
                     page.reload();page.get_by_role('link',name='下载本批报告 PDF',exact=True).wait_for()
                     page.set_viewport_size({'width':390,'height':844});expect(page.locator('#sidebar')).not_to_be_in_viewport()
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                    saved_pdf=page.get_by_role('link',name='下载本批报告 PDF',exact=True)
+                    page.route('**/api/batches/file?**',lambda route:route.fulfill(status=404,json={'error':'fixture'}),times=1)
+                    saved_pdf.click()
+                    expect(page.locator('#pdf-status')).to_contain_text('找不到')
+                    with page.expect_download() as saved_retry:
+                        page.locator('#pdf-retry').click()
+                    assert saved_retry.value.path().read_bytes()==(output/'one-click-complete-report.pdf').read_bytes()
+                    page.locator('#pdf-open').click()
+                    page.locator('#pdf-canvas canvas').wait_for()
+                    assert page.locator('#pdf-preview').evaluate('d=>d.scrollWidth<=d.clientWidth+1')
+                    capture('mobile-pdf-preview.png')
+                    page.locator('#pdf-close').click()
+                    page.locator('#pdf-dismiss').click()
+                    results.append({'name':'A missing saved PDF shows recovery, retries the same bytes after reload and previews on mobile','status':'PASS'})
                     capture('one-click-complete-mobile.png')
                     results.append({'name':'Durable batch files survive reload and the complete one-click page fits mobile width','status':'PASS'})
                     page.goto(origin+'/#discovery');page.get_by_role('button',name='一键生成中文 PDF',exact=True).wait_for()
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
                     capture('homepage-one-click-mobile.png')
                     results.append({'name':'The simple one-click homepage, progress and downloads fit mobile width','status':'PASS'})
+                    page.goto(origin+'/?preview=PaperLens-synthetic.pdf')
+                    page.locator('#pdf-canvas canvas').wait_for()
+                    expect(page.locator('#pdf-position')).to_contain_text('第 1 / 1')
+                    with page.expect_download() as example:
+                        page.locator('#pdf-save-view').click()
+                    assert example.value.path().read_bytes()==batch_pdfs['9999.00001v1']
+                    results.append({'name':'Direct reading link opens a packaged sample without automatic download and saves identical bytes','status':'PASS'})
                     assert not errors, errors
                     results.append({'name': 'Hosted UI completes the exercised flows without uncaught browser JavaScript errors', 'status': 'PASS'})
                     browser.close()

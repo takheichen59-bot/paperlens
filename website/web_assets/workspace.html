@@ -26,6 +26,31 @@
   <footer class="app-footer"><span>PaperLens · 让每一条研究记录，都能回到原文。</span><span>半自动研究工具 · 不保证字段完整性</span></footer>
  </div>
  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+ <section id="pdf-delivery" aria-label="PDF 下载" hidden>
+  <button class="pdf-dismiss" id="pdf-dismiss" type="button" aria-label="关闭下载提示">×</button>
+  <strong id="pdf-filename"></strong>
+  <p id="pdf-status" role="status" aria-live="polite"></p>
+  <div id="pdf-actions" hidden>
+   <button type="button" class="btn primary" id="pdf-open">打开 PDF</button>
+   <a class="btn" id="pdf-save" download>另存 PDF</a>
+   <button type="button" class="btn" id="pdf-share" hidden>分享或存到文件</button>
+  </div>
+  <button type="button" id="pdf-retry" class="btn" hidden>重新尝试</button>
+ </section>
+ <dialog id="pdf-preview" aria-labelledby="pdf-view-name">
+  <div class="pdf-toolbar">
+   <strong id="pdf-view-name"></strong>
+   <button type="button" class="btn" id="pdf-close">关闭预览</button>
+  </div>
+  <div id="pdf-canvas"></div>
+  <div class="pdf-toolbar pdf-controls">
+   <div><button type="button" class="btn" id="pdf-prev">上一页</button>
+    <span id="pdf-position" role="status"></span>
+    <button type="button" class="btn" id="pdf-next">下一页</button></div>
+   <div><a class="btn" id="pdf-native" target="_blank" rel="noopener">打开原文件</a>
+    <a class="btn primary" id="pdf-save-view" download>保存 PDF</a></div>
+  </div>
+ </dialog>
  <input type="file" id="paper-upload" accept="application/pdf,.pdf" multiple hidden>
  <input type="file" id="record-upload" accept=".jsonl,.json,application/json" hidden>
  <script type="module" src="/workspace.js"></script>
