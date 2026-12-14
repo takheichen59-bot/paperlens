@@ -4,7 +4,7 @@ import {themeReportPlan} from './report-digest.js';
 import {drawReadingDiagram} from './report-illustrations.js';
 const PAGE=[595.28,841.89],L=44,R=551,W=507,BOTTOM=52;
 const C={ink:rgb(.12,.22,.28),muted:rgb(.36,.43,.47),accent:rgb(.12,.37,.45),line:rgb(.79,.85,.87),fact:rgb(.94,.97,.985),warm:rgb(.995,.958,.88),neutral:rgb(.965,.97,.975)};
-export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='papers'}){
+export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='papers',drafts}){
  doc.setTitle(title);doc.setAuthor('PaperLens');doc.setSubject('中文要点、助手生活比喻与理解示意，均待核对');
  const supported=new Set(font.getCharacterSet()),pages=[],outlines=[],nav=[];let page,y,current=null,phase='overview';
  function lines(s,size=11.5,width=W){const text=String(s??'').replace(/\s+/gu,' ').trim();for(const c of text)if(!supported.has(c.codePointAt(0)))throw Error('报告字体缺少 Unicode U+'+c.codePointAt(0).toString(16).toUpperCase());return wrap(text,font,size,width);}
@@ -38,18 +38,19 @@ export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='
  }
  function analogy(a,p){card(a.title,[a],p,{tone:'warm',note:'比喻只帮助理解：'+a.limit});}
  function diagram(d,p){if(!d)return;const caption=lines(d.caption,10,W-28),limit=lines(d.limit,9.5,W-28),h=162+caption.length*15+limit.length*14;ensure(h+12);page.drawRectangle({x:L,y:y-h,width:W,height:h,color:C.neutral,borderColor:C.line,borderWidth:.5});page.drawText('看图理解 · 助手示意',{x:L+14,y:y-21,size:10,font,color:C.accent});drawReadingDiagram(page,d.type,{x:L+18,y:y-128,width:W-36,height:92,font});let yy=y-144;for(const t of caption){page.drawText(t,{x:L+14,y:yy,size:10,font,color:C.ink});yy-=15;}for(const t of limit){page.drawText(t,{x:L+14,y:yy,size:9.5,font,color:C.muted});yy-=14;}const ss=source(d.evidence_ids||[],p);if(ss.length){const st='对应概念：原文第 '+ss.join('、')+' 页';page.drawText(st,{x:L+14,y:yy-4,size:9,font,color:C.muted});const uri=sourceUri(p);if(uri)link([L+14,yy-7,R-14,yy+8],uri+'#page='+ss[0]);}y-=h+12;}
- function header(p,part){current=p;phase='article';const first=newPage(part);small(p.title,{size:18,color:C.ink,leading:25,after:7});small(p.id+' · '+(p.chinese.guide?'中文导读，尚待核对':'自动线索，缺少完整中文解读'),{size:9,after:12});if(!p.chinese.guide)small('原文题目：'+String(p.record.meta?.title||p.id),{size:10,after:12});return first;}
+ function header(p,part){current=p;phase='article';const first=newPage(part);small(p.title,{size:18,color:C.ink,leading:25,after:7});small(p.id+' · '+(p.chinese.guide?'中文导读，尚待核对':p.chinese.translated?'原句机翻，尚待核对':'自动线索，缺少完整中文解读'),{size:9,after:12});if(!p.chinese.guide)small('原文题目：'+String(p.record.meta?.title||p.id),{size:10,after:12});return first;}
  const overview=newPage();outlines.push({title:'从这里开始读',page:overview});
  small(title,{size:24,color:C.accent,leading:32,after:10});small('先把论文读明白，再回原文看细节。',{size:14,color:C.ink,after:14});
  small(kind==='papers'?'每篇按同一条线来读：研究什么 → 怎么做 → 发现什么 → 怎么理解。':'先把多篇论文并排看，再按需要读每篇的细节。',{size:11.5,color:C.ink,after:14});
  card('三种分区，别混在一起看',[{text:'浅蓝色写论文要点；浅黄色放生活比喻；浅灰色提醒适用条件和需要核对的地方。',evidence_ids:[]}],{byId:new Map(),record:{}},{tone:'neutral'});
- small('中文说明和生活比喻由助手整理，尚待用户或专家核对。示意图帮助理解，不是论文原图或实验数据。',{size:10,after:14});
+ if(plan.some(p=>p.chinese.translated))small('标有“原句机翻”的内容由浏览器翻译。术语、数字和作者的意思都要回到原文核对。',{size:10,after:10});
+ if(plan.some(p=>p.chinese.guide))small('中文说明和生活比喻由助手整理，尚待用户或专家核对。示意图帮助理解，不是论文原图或实验数据。',{size:10,after:14});
  if(batch){if(batch.metrics?.reused_records)small('本次复用 '+batch.metrics.reused_records+' 篇已保存原文与同版本提取；不是重新下载或核对上游最新版。',{size:10,after:8});const failed=(batch.items||[]).filter(i=>i.state==='failed'||i.error),pending=(batch.items||[]).filter(i=>!['done','duplicate','failed'].includes(i.state));small('本次整理 '+plan.length+' 篇；失败 '+failed.length+' 篇，未完成 '+pending.length+' 篇。',{size:11.5,color:C.ink,after:8});if(failed.length)for(const f of failed)small(f.id+'：'+String(f.error?.message||f.error||'请查看批次记录'));small('检索式：'+String(batch.query||'未记录'),{size:10,after:12});}
  section('这一组论文，各自在看什么');
  for(const p of plan){const rows=lines(p.title,12,W-25),h=rows.length*18+26;ensure(h+8);const top=y;page.drawRectangle({x:L,y:y-h,width:W,height:h,color:C.fact});small(p.title,{size:12,color:C.accent,width:W-24,x:L+12,leading:18,after:3});small(p.id,{size:9,x:L+12,after:9});nav.push({page,rect:[L,top-h,R,top],plan:p});y-=8;}
  const starts=new Map();
  if(kind!=='papers'){
-  const digest=themeReportPlan(plan.map(p=>p.record));current=null;phase='overview';const first=newPage('主题对比 · 先看这一组');outlines.push({title:'主题对比',page:first});
+  const digest=themeReportPlan(plan.map(p=>p.record),drafts);current=null;phase='overview';const first=newPage('主题对比 · 先看这一组');outlines.push({title:'主题对比',page:first});
   small('把这组论文放在一起看',{size:21,color:C.accent,leading:29,after:12});small(digest.notice,{size:11.5,color:C.ink,after:12});
   small('本组 '+digest.rows.length+' 篇，其中 '+digest.completeChineseGuides+' 篇已有逐句绑定的中文导读。没有完整中文说明的部分会直接写明。',{size:10.5,after:12});
   const widths=[91,158,258],labels=['论文','主要研究对象','怎么做'];

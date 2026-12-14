@@ -375,9 +375,17 @@ await writeFile(dir+'/reading-specs.json',JSON.stringify(syntheticReadingRecords
                     failed_batch=page.request.get(origin+'/api/batches').json()['batches'][0]
                     assert failed_batch['status']=='failed' and failed_batch['items']==[] and failed_batch['files']==[]
                     capture('search-outage-retry-desktop.png')
+                    # Exercise the unsupported-device path. Never download a real model in CI.
+                    local_translation=page.locator('#translate-locally')
+                    expect(local_translation).not_to_be_checked()
+                    page.evaluate("Object.defineProperty(window,'Translator',{value:undefined,configurable:true})")
+                    local_translation.check()
                     discovery_outage['enabled']=False
                     with page.expect_download(timeout=120000) as batch_download:
                         page.get_by_role('button',name='继续生成',exact=True).click()
+                    expect(page.locator('#quick-report-output')).to_contain_text('本机翻译未就绪')
+                    local_translation.uncheck()
+                    results.append({'name':'Local translation is opt-in and an unsupported browser still downloads the PDF','status':'PASS'})
                     direct_pdf=output/'one-click-partial-direct.pdf';batch_download.value.save_as(direct_pdf)
                     with fitz.open(direct_pdf) as doc:
                         direct_text=''.join(p.get_text() for p in doc)
