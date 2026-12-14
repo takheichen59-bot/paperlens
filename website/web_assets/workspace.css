@@ -60,3 +60,6 @@
  .pdf-controls>div{justify-content:center}
  #pdf-preview .btn,#pdf-delivery .btn{padding:8px 10px}
 }
+.loading-state{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap}
+.loading-state span{flex-basis:100%;font-size:1rem}
+#startup-error{margin:14px 24px;font-size:1rem}

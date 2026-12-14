@@ -480,12 +480,24 @@ await writeFile(dir+'/reading-specs.json',JSON.stringify(syntheticReadingRecords
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
                     capture('homepage-one-click-mobile.png')
                     results.append({'name':'The simple one-click homepage, progress and downloads fit mobile width','status':'PASS'})
+                    page.route('**/api/research/index',lambda route:route.abort(),times=1)
+                    page.reload()
+                    expect(page.locator('#startup-error')).to_contain_text('文献库加载中断')
+                    field=page.locator('#search-query')
+                    field.fill('SYNTHETIC query stays here')
+                    page.get_by_role('button',name='重试连接').click()
+                    page.locator('.sample-list .paper-row').nth(2).wait_for()
+                    expect(field).to_have_value('SYNTHETIC query stays here')
+                    results.append({'name':'A library interruption leaves search usable and retry preserves input','status':'PASS'})
+                    requested=[]
+                    page.on('request',lambda req:requested.append(req.url))
                     page.goto(origin+'/?preview=PaperLens-synthetic.pdf')
                     page.locator('#pdf-canvas canvas').wait_for()
                     expect(page.locator('#pdf-position')).to_contain_text('第 1 / 1')
                     with page.expect_download() as example:
                         page.locator('#pdf-save-view').click()
                     assert example.value.path().read_bytes()==batch_pdfs['9999.00001v1']
+                    assert not any(s in url for url in requested for s in ['/api/research/index','/api/batches','/workspace.js','/reading-pdf.js'])
                     results.append({'name':'Direct reading link opens a packaged sample without automatic download and saves identical bytes','status':'PASS'})
                     assert not errors, errors
                     results.append({'name': 'Hosted UI completes the exercised flows without uncaught browser JavaScript errors', 'status': 'PASS'})
