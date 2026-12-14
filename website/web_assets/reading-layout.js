@@ -1,10 +1,11 @@
 // Chinese editorial layout. Analogy and fact blocks have separate labels and colors.
 import {PDFName,PDFString,PDFHexString,rgb} from './vendor/pdf-lib.esm.min.js';
-import {themeReportPlan} from './report-digest.js';
+import {mainPoint} from './report-content.js';
 import {drawReadingDiagram} from './report-illustrations.js';
 const PAGE=[595.28,841.89],L=44,R=551,W=507,BOTTOM=52;
 const C={ink:rgb(.12,.22,.28),muted:rgb(.36,.43,.47),accent:rgb(.12,.37,.45),line:rgb(.79,.85,.87),fact:rgb(.94,.97,.985),warm:rgb(.995,.958,.88),neutral:rgb(.965,.97,.975)};
 export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='papers'}){
+  if(!plan.some(p=>mainPoint(p.chinese)))throw Error('没有找到可回查的正文要点，已停止生成空报告。请检查原始 PDF 是否包含可选文字。');
  doc.setTitle(title);doc.setAuthor('PaperLens');doc.setSubject('中文要点、助手生活比喻与理解示意，均待核对');
  const supported=new Set(font.getCharacterSet()),pages=[],outlines=[],nav=[];let page,y,current=null,phase='overview';
  function lines(s,size=11.5,width=W){const text=String(s??'').replace(/\s+/gu,' ').trim();for(const c of text)if(!supported.has(c.codePointAt(0)))throw Error('报告字体缺少 Unicode U+'+c.codePointAt(0).toString(16).toUpperCase());return wrap(text,font,size,width);}
@@ -22,10 +23,21 @@ export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='
  function card(label,items,p,{tone='fact',reason='',note=''}={}){
   const width=W-28,blocks=items.map(i=>({item:i,rows:lines(i.text,11.5,width),sources:source(i.evidence_ids||[],p)}));
   const extra=reason?lines(reason,10.5,width):[];const notes=note?lines(note,10,width):[];
-  const h=18+19+(blocks.length?blocks.reduce((s,b)=>s+b.rows.length*18+(b.sources.length?15:0)+9,0):extra.length*16)+notes.length*15+9;
-  ensure(h+12);page.drawRectangle({x:L,y:y-h,width:W,height:h,color:C[tone],borderColor:C.line,borderWidth:.5});page.drawRectangle({x:L,y:y-h,width:3,height:h,color:tone==='warm'?rgb(.75,.51,.22):C.accent});
-  let yy=y-17;page.drawText(label,{x:L+14,y:yy-11,size:11,font,color:C.accent});yy-=26;
-  if(blocks.length)for(const b of blocks){for(const row of b.rows){page.drawText(row,{x:L+14,y:yy-11.5,size:11.5,font,color:C.ink});yy-=18;}if(b.sources.length){const s='原文第 '+b.sources.join('、')+' 页';page.drawText(s,{x:L+14,y:yy-9,size:9,font,color:C.muted});const uri=sourceUri(p);if(uri)link([L+14,yy-11,R-14,yy+2],uri+'#page='+b.sources[0]);yy-=15;}yy-=9;}
+  const sources=[...new Set(blocks.flatMap(b=>b.sources))].sort((a,b)=>a-b);
+  const refs=sources.map(n=>'第 '+n+' 页'),uri=sourceUri(p);
+  const h=40+(blocks.length?blocks.reduce((s,b)=>s+b.rows.length*18+3,0):extra.length*16)+notes.length*15+5;
+  ensure(h+10);page.drawRectangle({x:L,y:y-h,width:W,height:h,color:C[tone],borderColor:C.line,borderWidth:.5});page.drawRectangle({x:L,y:y-h,width:3,height:h,color:tone==='warm'?rgb(.75,.51,.22):C.accent});
+  let yy=y-13;page.drawText(label,{x:L+14,y:yy-11,size:11,font,color:C.accent});
+  let edge=R-14;
+  for(let i=refs.length-1;i>=0;i--){
+   const w=font.widthOfTextAtSize(refs[i],9);
+   if(edge-w<L+20+font.widthOfTextAtSize(label,11))break;
+   page.drawText(refs[i],{x:edge-w,y:yy-11,size:9,font,color:C.accent});
+   if(uri)link([edge-w-2,yy-14,edge+2,yy],uri+'#page='+sources[i]);
+   edge-=w+12;
+  }
+  yy-=23;
+  if(blocks.length)for(const b of blocks){for(const row of b.rows){page.drawText(row,{x:L+14,y:yy-11.5,size:11.5,font,color:C.ink});yy-=18;}yy-=3;}
   else for(const row of extra){page.drawText(row,{x:L+14,y:yy-10.5,size:10.5,font,color:C.muted});yy-=16;}
   for(const row of notes){page.drawText(row,{x:L+14,y:yy-10,size:10,font,color:C.muted});yy-=15;}
   y-=h+12;
@@ -38,46 +50,96 @@ export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='
  }
  function analogy(a,p){card(a.title,[a],p,{tone:'warm',note:'比喻只帮助理解：'+a.limit});}
  function diagram(d,p){if(!d)return;const caption=lines(d.caption,10,W-28),limit=lines(d.limit,9.5,W-28),h=162+caption.length*15+limit.length*14;ensure(h+12);page.drawRectangle({x:L,y:y-h,width:W,height:h,color:C.neutral,borderColor:C.line,borderWidth:.5});page.drawText('看图理解 · 助手示意',{x:L+14,y:y-21,size:10,font,color:C.accent});drawReadingDiagram(page,d.type,{x:L+18,y:y-128,width:W-36,height:92,font});let yy=y-144;for(const t of caption){page.drawText(t,{x:L+14,y:yy,size:10,font,color:C.ink});yy-=15;}for(const t of limit){page.drawText(t,{x:L+14,y:yy,size:9.5,font,color:C.muted});yy-=14;}const ss=source(d.evidence_ids||[],p);if(ss.length){const st='对应概念：原文第 '+ss.join('、')+' 页';page.drawText(st,{x:L+14,y:yy-4,size:9,font,color:C.muted});const uri=sourceUri(p);if(uri)link([L+14,yy-7,R-14,yy+8],uri+'#page='+ss[0]);}y-=h+12;}
- function header(p,part){current=p;phase='article';const first=newPage(part);small(p.title,{size:18,color:C.ink,leading:25,after:7});small(p.id+' · '+(p.chinese.guide?'中文导读，尚待核对':'自动线索，缺少完整中文解读'),{size:9,after:12});if(!p.chinese.guide)small('原文题目：'+String(p.record.meta?.title||p.id),{size:10,after:12});return first;}
- const overview=newPage();outlines.push({title:'从这里开始读',page:overview});
- small(title,{size:24,color:C.accent,leading:32,after:10});small('先把论文读明白，再回原文看细节。',{size:14,color:C.ink,after:14});
- small(kind==='papers'?'每篇按同一条线来读：研究什么 → 怎么做 → 发现什么 → 怎么理解。':'先把多篇论文并排看，再按需要读每篇的细节。',{size:11.5,color:C.ink,after:14});
- card('三种分区，别混在一起看',[{text:'浅蓝色写论文要点；浅黄色放生活比喻；浅灰色提醒适用条件和需要核对的地方。',evidence_ids:[]}],{byId:new Map(),record:{}},{tone:'neutral'});
- small('中文说明和生活比喻由助手整理，尚待用户或专家核对。示意图帮助理解，不是论文原图或实验数据。',{size:10,after:14});
- if(batch){if(batch.metrics?.reused_records)small('本次复用 '+batch.metrics.reused_records+' 篇已保存原文与同版本提取；不是重新下载或核对上游最新版。',{size:10,after:8});const failed=(batch.items||[]).filter(i=>i.state==='failed'||i.error),pending=(batch.items||[]).filter(i=>!['done','duplicate','failed'].includes(i.state));small('本次整理 '+plan.length+' 篇；失败 '+failed.length+' 篇，未完成 '+pending.length+' 篇。',{size:11.5,color:C.ink,after:8});if(failed.length)for(const f of failed)small(f.id+'：'+String(f.error?.message||f.error||'请查看批次记录'));small('检索式：'+String(batch.query||'未记录'),{size:10,after:12});}
- section('这一组论文，各自在看什么');
- for(const p of plan){const rows=lines(p.title,12,W-25),h=rows.length*18+26;ensure(h+8);const top=y;page.drawRectangle({x:L,y:y-h,width:W,height:h,color:C.fact});small(p.title,{size:12,color:C.accent,width:W-24,x:L+12,leading:18,after:3});small(p.id,{size:9,x:L+12,after:9});nav.push({page,rect:[L,top-h,R,top],plan:p});y-=8;}
  const starts=new Map();
- if(kind!=='papers'){
-  const digest=themeReportPlan(plan.map(p=>p.record));current=null;phase='overview';const first=newPage('主题对比 · 先看这一组');outlines.push({title:'主题对比',page:first});
-  small('把这组论文放在一起看',{size:21,color:C.accent,leading:29,after:12});small(digest.notice,{size:11.5,color:C.ink,after:12});
-  small('本组 '+digest.rows.length+' 篇，其中 '+digest.completeChineseGuides+' 篇已有逐句绑定的中文导读。没有完整中文说明的部分会直接写明。',{size:10.5,after:12});
-  const widths=[91,158,258],labels=['论文','主要研究对象','怎么做'];
-  function tableHeader(){ensure(39);let x=L;labels.forEach((t,i)=>{page.drawRectangle({x,y:y-29,width:widths[i],height:29,color:C.fact,borderColor:C.line,borderWidth:.5});page.drawText(t,{x:x+9,y:y-19,size:10.5,font,color:C.accent});x+=widths[i];});y-=29;}
-  tableHeader();
-  for(const row of digest.rows){const texts=['第 '+(digest.rows.indexOf(row)+1)+' 篇',row.fields.objects.items.map(i=>i.text).join('；')||row.fields.objects.reason,row.fields.methods.items.map(i=>i.text).join('；')||row.fields.methods.reason],ls=texts.map((t,i)=>lines(t,10.5,widths[i]-18)),h=Math.max(...ls.map(a=>a.length))*16+22;if(y-h<BOTTOM){newPage('主题对比 · 对象与方法');tableHeader();}ensure(h);let x=L;ls.forEach((ss,j)=>{page.drawRectangle({x,y:y-h,width:widths[j],height:h,borderColor:C.line,borderWidth:.5,color:rgb(1,1,1)});ss.forEach((t,n)=>page.drawText(t,{x:x+9,y:y-17-n*16,size:10.5,font,color:C.ink}));x+=widths[j];});y-=h;}
-  y-=15;section('各篇报告了什么');
-  for(const row of digest.rows){const p=plan.find(p=>p.id===row.id);ensure(85);if(kind==='overview')starts.set(p,page);small('第 '+(digest.rows.indexOf(row)+1)+' 篇 · '+row.title+' · '+row.id,{size:12.5,color:C.accent,after:8});field('发现或主要观点',row.fields.findings,p);field('作者怎么总结',row.fields.conclusions,p);}
-  small('想继续读：完整报告的后半部分按篇展开。主题对比只整理本组已取得的内容，不代表检索到了这个主题的全部研究。',{size:10,after:10});
+ const labels={question:'研究问题',methods:'研究方法',findings:'主要发现',conclusions:'作者结论',limitations:'研究局限',context:'背景',objects:'研究对象'};
+ const overview=newPage();outlines.push({title:'从这里开始读',page:overview});
+ small(title,{size:22,color:C.accent,leading:29,after:6});
+ const count=plan.filter(p=>p.chinese.guide).length;
+ const status=count+' 篇有助手整理的中文导读，均待核对。';
+ small((batch?.query?'检索式：'+batch.query+'    /    ':'')+'本次整理 '+plan.length+' 篇。'+(count?status:'')+
+  (count<plan.length?'无导读的论文保留原文摘录，选句可能不完整。':''),{size:10.5,after:8});
+ if(batch){
+  const failed=(batch.items||[]).filter(i=>i.state==='failed'||i.error);
+  const pending=(batch.items||[]).filter(i=>!['done','duplicate','failed'].includes(i.state));
+  small('失败 '+failed.length+' 篇，未完成 '+pending.length+' 篇。'+(batch.metrics?.reused_records?'本次复用 '+batch.metrics.reused_records+' 篇已保存的原文和提取记录。':''),{after:6});
+  for(const f of failed)small(f.id+'：'+String(f.error?.message||f.error||'请查看批次记录'));
  }
- if(kind!=='overview')for(const p of plan){const first=header(p,'先看懂 · 研究与方法');starts.set(p,first);outlines.push({title:p.title,page:first});
-  field('这篇想弄清什么',p.fields.question,p);field('主要看什么对象',p.fields.objects,p);field('作者怎么做',p.fields.methods,p);steps(p);
-  const aids=p.chinese.aids;
-  if(aids&&(aids.diagram||aids.analogies?.length)){
-   header(p,'换个角度 · 图解与生活比喻');diagram(aids.diagram,p);
-   for(const a of aids.analogies||[])analogy(a,p);
-   small('这一页帮助入门。具体发现和结论请看下一页，并回到原文核对。',{size:10,after:12});
+ section('每篇先读这一句');
+ for(const [i,p] of plan.entries()){
+  const point=mainPoint(p.chinese),tag=p.chinese.guide?.article_label||(p.chinese.review?'综述或观点':'研究论文');
+  const line=(i+1)+'   '+p.title;
+  const note=point?(p.chinese.guide?'':labels[point.key]+'原文摘录  ')+point.item.text:'缺少正文证据，请核对原始论文。';
+  const rows=lines(line,12,W-26),body=lines(note,10.5,W-26);
+  const h=rows.length*17+body.length*15+40;
+  ensure(h+8);
+  const top=y;
+  page.drawRectangle({x:L,y:y-h,width:W,height:h,color:C.fact});y-=8;
+  small(line,{size:12,color:C.accent,width:W-26,x:L+13,leading:17,after:4});
+  small(note,{size:10.5,color:C.ink,width:W-26,x:L+13,leading:15,after:5});
+  const refs=point?source(point.item.evidence_ids,p):[];
+  small(tag+'    /    '+p.id+(refs.length?'    /    原文第 '+refs.join('、')+' 页':''),{size:9,x:L+13,after:1});
+  nav.push({page,rect:[L,top-h,R,top],plan:p});y=top-h-9;
+ }
+ if(kind!=='papers'){
+  current=null;phase='overview';const first=newPage('主题对比 · 研究设计与结论');outlines.push({title:'主题对比',page:first});
+  small('这些结论是怎么得来的？',{size:19,color:C.accent,leading:26,after:6});
+  small('先看作者用了什么方法，再判断结论适用于哪里。不同条件下的数字不能直接排名。',{size:10.5,after:13});
+  for(const [i,p] of plan.entries()){
+   const f=p.fields,review=p.chinese.review;
+   const items=[['方法',f.methods],[review?'观点':'结论',f.conclusions]].filter(([,field])=>field.items.length).map(([k,field])=>[k,field.items[0]]);
+   if(!items.length){
+    const alt=f.objects.items[0]||f.context?.items[0]||f.question.items[0]||f.findings.items[0]||f.limitations.items[0];
+    if(alt)items.push(['摘录',alt]);
+   }
+   const name=(i+1)+'   '+p.title;
+   ensure(18+lines(name,12.5).length*17+Math.min(360,items.reduce((sum,[,item])=>sum+lines(item.text,10.5,W-92).length*15+6,0)));
+   if(kind==='overview')starts.set(p,page);
+   small(name,{size:12.5,color:C.accent,leading:17,after:7});
+   if(!items.length)small('没有可回查的原文，请检查 PDF。');
+   for(const [label,item] of items){
+    const ss=source(item.evidence_ids,p),uri=sourceUri(p);
+    ensure(lines(item.text,10.5,W-92).length*15+6);
+    page.drawText(label,{x:L,y:y-10,size:10,font,color:C.muted});
+    if(ss.length){
+     const ref='第 '+ss[0]+' 页';page.drawText(ref,{x:R-43,y:y-10,size:9,font,color:C.accent});
+     if(uri)link([R-46,y-13,R,y+2],uri+'#page='+ss[0]);
+    }
+    small(item.text,{size:10.5,x:L+38,width:W-92,color:C.ink,leading:15,after:6});
+   }
+   y-=6;
   }
-  header(p,'回到论文 · 发现、结论与边界');
-  const findings=p.fields.findings;card(p.c.article_type?.label==='perspective_or_review'?'论文的主要观点':'论文报告了哪些发现',findings.items.map((item,i)=>({...item,text:findings.items.length>1?(i+1)+'）'+item.text:item.text})),p,{reason:findings.reason});
-  field('作者最后怎么总结',p.fields.conclusions,p);
-  if(p.chinese.boundaries.length)card('读到这里，记住这些边界',p.chinese.boundaries,p,{tone:'neutral'});
-  field('作者有没有说研究还缺什么',p.fields.limitations,p,{tone:'neutral'});
-  section('想核对时，从这里回到原文');small('蓝色要点旁的页码都可以点击。完整英文原句、自动提取结果和处理记录保留在配套表格与记录文件中。',{size:10.5});
-  const uri=sourceUri(p);if(uri)small('打开这篇原始论文',{size:11,color:C.accent,uri,after:10});
+ }
+ if(kind!=='overview')for(const [i,p] of plan.entries()){
+  current=p;phase='article';
+  const g=p.chinese.guide,review=p.chinese.review;
+  const first=newPage('先看懂 · 第 '+(i+1)+' 篇    /    '+(g?.article_label||(review?'综述或观点':'研究论文')));
+  starts.set(p,first);outlines.push({title:p.title,page:first});
+  small(p.title,{size:17,color:C.ink,leading:23,after:6});
+  small(p.id+'    /    '+(g?'助手中文导读，尚待核对':'原文题目与原句摘录，未经翻译或复核')+'    /    打开原始论文',{size:9.5,color:C.accent,uri:sourceUri(p),after:9});
+  const f=p.fields;
+  function show(name,field,tone='fact'){
+   if(field?.items.length)field.items.forEach(item=>card(name+(item.source_excerpt?' · 原文摘录':''),[item],p,{tone}));
+  }
+  show('这篇想弄清什么',f.question);
+  show('研究对象',f.objects);
+  show(review?'作者关注哪些研究':'作者怎么做',f.methods);
+  if(f.steps.items.length)steps(p);
+  show(review?'已有研究进展':'主要发现',f.findings);
+  show('背景或讨论',f.context);
+  show(review?'作者的判断':'如何理解结果',f.conclusions);
+  if(p.chinese.numbers.length)show('关键数字',{items:p.chinese.numbers});
+  show('解读时要注意',{items:p.chinese.boundaries},'neutral');
+  show('作者提到的局限',f.limitations,'neutral');
+  if(!g){
+   const missing=['question','methods','findings','conclusions'].filter(k=>!f[k].items.length&&!(review&&['methods','findings'].includes(k)));
+   if(missing.length)small('未单独定位的栏目：'+missing.map(k=>labels[k]).join('、')+'。请点击上方原文链接核对。');
+  }
+  const aids=p.chinese.aids;
+  if(aids?.diagram){ensure(270);diagram(aids.diagram,p);}
+  for(const a of aids?.analogies||[])analogy(a,p);
  }
  for(const n of nav){page=n.page;link(n.rect,null,starts.get(n.plan));}
  const root=doc.context.obj({Type:'Outlines',Count:outlines.length}),rootRef=doc.context.register(root),items=outlines.map(o=>doc.context.obj({Title:PDFHexString.fromText(o.title),Parent:rootRef,Dest:[o.page.ref,PDFName.of('Fit')]})),refs=items.map(i=>doc.context.register(i));items.forEach((a,i)=>{if(i)a.set(PDFName.of('Prev'),refs[i-1]);if(i+1<refs.length)a.set(PDFName.of('Next'),refs[i+1]);});if(refs.length){root.set(PDFName.of('First'),refs[0]);root.set(PDFName.of('Last'),refs.at(-1));doc.catalog.set(PDFName.of('Outlines'),rootRef);}
- pages.forEach((p,i)=>{page=p;p.drawLine({start:{x:L,y:34},end:{x:R,y:34},thickness:.6,color:C.line});p.drawText('论文要点与生活比喻分开阅读',{x:L,y:20,size:8.5,font,color:C.muted});const number=(i+1)+' / '+pages.length;p.drawText(number,{x:R-font.widthOfTextAtSize(number,8.5),y:20,size:8.5,font,color:C.muted});p.drawText('回到目录',{x:270,y:20,size:8.5,font,color:C.accent});link([267,17,315,31],null,overview);});
+ pages.forEach((p,i)=>{page=p;p.drawLine({start:{x:L,y:34},end:{x:R,y:34},thickness:.6,color:C.line});p.drawText('点击页码回到原文核对',{x:L,y:20,size:8.5,font,color:C.muted});const number=(i+1)+' / '+pages.length;p.drawText(number,{x:R-font.widthOfTextAtSize(number,8.5),y:20,size:8.5,font,color:C.muted});p.drawText('回到目录',{x:270,y:20,size:8.5,font,color:C.accent});link([267,17,315,31],null,overview);});
  return new Blob([await doc.save()],{type:'application/pdf'});
 }

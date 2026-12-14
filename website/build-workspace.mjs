@@ -14,6 +14,12 @@ for(const file of await readdir('web_assets',{recursive:true})){
 assets['/']={data:(await readFile('web_assets/workspace.html')).toString('base64'),mime:'text/html;charset=utf-8'};
 assets['/phase1-index.json']={data:Buffer.from(JSON.stringify(corpus)).toString('base64'),mime:'application/json;charset=utf-8'};
 assets['/research-index.json']={data:Buffer.from(JSON.stringify(index)).toString('base64'),mime:'application/json;charset=utf-8'};
+// Keep optional private-site explanations separate from the public seed corpus.
+try{
+ const notes=JSON.parse(await readFile(path.join(dataDirectory,'report-notes.json'),'utf8'));
+ if(!Array.isArray(notes))throw Error('Invalid report notes');
+ assets['/report-notes.js']={data:Buffer.from('export const reportNotes='+JSON.stringify(notes)+';').toString('base64'),mime:'text/javascript;charset=utf-8'};
+}catch(error){if(error.code!=='ENOENT')throw error;}
 const sources=[];
 for(const file of ['worker/api.mjs','web_assets/reading-chinese.js','web_assets/research-attribution.js','web_assets/research-reading.js','web_assets/reading-rules.js','web_assets/research-shared.js','worker/research-api.mjs','worker/discovery.mjs','worker/workspace-api.mjs','worker/batch-api.mjs']){
  sources.push((await readFile(file,'utf8')).replace(/^import .*;\s*$/gm,'').replace(/^export /gm,''));
