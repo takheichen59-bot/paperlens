@@ -1,6 +1,7 @@
 // Deterministic request/record consistency checks. Not rendered-browser or scientific accuracy tests.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {checkPDF,fetchPDFFile} from './web_assets/pdf-delivery.js';
 import {workspaceApi} from './worker/workspace-api.mjs';
 import {exampleRecords,exampleMetadata} from './web_assets/workspace-model.js';
 const corpus=JSON.parse(await readFile(new URL('./seed/corpus.json',import.meta.url))),index=JSON.parse(await readFile(new URL('./seed/research-index.json',import.meta.url)));
@@ -19,4 +20,28 @@ await test('artifact download handles unavailable and unregistered files explici
 await test('registered download preserves bytes, content type and attachment filename',async()=>{const bytes=new Uint8Array([80,75,3,4]),env={BUCKET:{get:async key=>{assert.equal(key,'research/artifact_versions/'+index.artifacts['research.xlsx'].sha256+'/research.xlsx');return {body:bytes};}}};const response=await workspaceApi(req('/api/research/download?name=research.xlsx'),env,corpus,index);assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);assert.match(response.headers.get('content-type'),/spreadsheetml/);assert.match(response.headers.get('content-disposition'),/PaperLens-research.xlsx/);});
 await test('legacy fallback checks the indexed hash and rejects an earlier release',async()=>{const bytes=new Uint8Array([1,2,3]),sha=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex'),fixture={records:[],artifacts:{'research.xlsx':{bytes:3,sha256:sha}}},keys=[],env={BUCKET:{get:async key=>{keys.push(key);return key==='research/artifacts/research.xlsx'?{arrayBuffer:async()=>bytes.buffer}:null;}}};const response=await workspaceApi(req('/api/research/download?name=research.xlsx'),env,corpus,fixture);assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);assert.equal(keys.length,2);fixture.artifacts['research.xlsx'].sha256='0'.repeat(64);assert.equal((await workspaceApi(req('/api/research/download?name=research.xlsx'),env,corpus,fixture)).status,503);});
 await test('arXiv outage can use explicitly labelled real-source OpenAlex routing without pinned substitutions',async()=>{const original=globalThis.fetch;const calls=[];try{globalThis.fetch=async url=>{calls.push(String(url));return String(url).includes('api.openalex.org')?Response.json({meta:{count:1},results:[{id:'https://openalex.org/SYNTHETIC',title:'SYNTHETIC routing fixture',locations:[{source:{id:'https://openalex.org/S4306400194'},landing_page_url:'https://arxiv.org/abs/9999.00001',license:'cc-by'}]}]}):new Response('SYNTHETIC limited',{status:429});};const response=await workspaceApi(req('/api/discovery?q=SYNTHETIC&provider=arxiv&limit=5'),{},corpus,index),value=await response.json();assert.equal(response.status,200);assert.equal(value.scope,'REAL_OPENALEX_ARXIV_LOCATIONS');assert.equal(value.provider,'openalex');assert.equal(value.items[0].title,'SYNTHETIC routing fixture');assert.ok(calls.some(url=>url.includes('S4306400194')));}finally{globalThis.fetch=original;}});
+const payload='%PDF-1.7\nSYNTHETIC validation fixture\n%%EOF';
+const getPDF=(text,headers={},status=200)=>fetchPDFFile('/test.pdf',{fetchImpl:async()=>new Response(text,{status,headers:{'Content-Type':'application/pdf',...headers}})});
+await test('PDF transport preserves bytes and rejects empty and truncated bodies',async()=>{
+ assert.equal(await (await getPDF(payload)).text(),payload);
+ await assert.rejects(checkPDF(new Blob([])),/为空/);
+ await assert.rejects(getPDF(payload.slice(0,-6)),/完整/);
+});
+await test('login walls, missing files, HTML and error responses never download as PDF',async()=>{
+ await assert.rejects(getPDF('Sign in',{'Content-Type':'text/html'}),/登录/);
+ await assert.rejects(getPDF('',{},401),/登录/);
+ await assert.rejects(getPDF('',{},404),/找不到/);
+ await assert.rejects(getPDF('',{},503),/503/);
+ await assert.rejects(getPDF('error',{'Content-Type':'application/json'}),/没有返回/);
+});
+await test('batch file checksum prevents silent corruption',async()=>{
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload))).toString('hex');
+ assert.equal(await (await getPDF(payload,{'X-Artifact-SHA256':digest})).text(),payload);
+ await assert.rejects(getPDF(payload+' ',{'X-Artifact-SHA256':digest}),/不一致/);
+});
+await test('network loss and timeouts give distinct actionable messages',async()=>{
+ const fetchImpl=async()=>{throw Error('fixture');};
+ await assert.rejects(fetchPDFFile('/test.pdf',{fetchImpl}),/网络/);
+ await assert.rejects(fetchPDFFile('/test.pdf',{fetchImpl,signal:AbortSignal.abort()}),/超时/);
+});
 console.log('SEARCH WORKSPACE: '+passed+' passed; fixtures explicitly synthetic, browser rendering not tested');
