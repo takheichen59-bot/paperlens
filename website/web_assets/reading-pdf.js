@@ -63,11 +63,11 @@ function fieldContent(c,name,byId,used,limit=2){
 }
 
 /** A bounded display plan; raw evidence, source reviews and human history stay untouched. */
-export function readingReportPlan(records,{language='source'}={}){
+export function readingReportPlan(records,{language='source',drafts}={}){
  return Array.from(records,r=>{
   const c=r.reading_card||{},byId=sourceMap(r),used=new Set(),fields={};
   if(language==='zh-CN'){
-   const chinese=chineseReadingPlan(r),evidence=[...new Set(Object.values(chinese.fields).flatMap(f=>f.items.flatMap(i=>i.evidence_ids||[])).concat(chinese.numbers.flatMap(n=>n.evidence_ids||[])))];
+   const chinese=chineseReadingPlan(r,drafts),evidence=[...new Set(Object.values(chinese.fields).flatMap(f=>f.items.flatMap(i=>i.evidence_ids||[])).concat(chinese.numbers.flatMap(n=>n.evidence_ids||[])))];
    return {record:r,c,byId,title:chinese.title,id:clean(r.id||r.paper_id),fields:chinese.fields,numbers:chinese.numbers,unbound:0,usedEvidence:evidence,sourceReview:chinese.guide,chinese};
   }
 
@@ -124,10 +124,10 @@ function bookmarks(doc,entries){
  * By default the pinned, privately seeded font is fetched from /api/report-font.
  * No paper or report text is sent to that endpoint or any external service.
  */
-export async function readingPDF(records,{fontBytes,batch,fetchImpl=globalThis.fetch,fontUrl='/api/report-font?revision=2',title='PaperLens 中文文献阅读报告',language='zh-CN',kind='papers',compactFont=true}={}){
+export async function readingPDF(records,{fontBytes,batch,fetchImpl=globalThis.fetch,fontUrl='/api/report-font?revision=2',title='PaperLens 中文文献阅读报告',language='zh-CN',kind='papers',compactFont=true,drafts}={}){
  const input=Array.from(records),completedIds=batch?.items?new Set(batch.items.filter(i=>i.state==='done').flatMap(i=>[i.id,i.record_id,i.meta?.id,i.meta?.paper_id].filter(Boolean))):null;
  const completed=input.filter(r=>!completedIds||[r.id,r.paper_id,r.meta?.id,r.meta?.paper_id].some(id=>completedIds.has(id)));
- const plan=readingReportPlan(completed,{language});const chinese=language==='zh-CN';
+ const plan=readingReportPlan(completed,{language,drafts});const chinese=language==='zh-CN';
  if(fontBytes===undefined){
   if(typeof fetchImpl!=='function')throw Error('没有可用的字体读取能力；请传入 fontBytes。');
   const response=await fetchImpl(fontUrl,{credentials:'same-origin'});
@@ -137,13 +137,13 @@ export async function readingPDF(records,{fontBytes,batch,fetchImpl=globalThis.f
  else if(fontBytes instanceof ArrayBuffer)fontBytes=new Uint8Array(fontBytes);
  if(!(fontBytes instanceof Uint8Array)||!fontBytes.byteLength)throw Error('fontBytes 必须是非空 TTF 字节。');
  if(String.fromCharCode(...fontBytes.subarray(0,4))==='wOF2')throw Error('报告字体要求静态 TTF；fontkit 可解析 WOFF2，但当前动态子集不能可靠绘制，请先将测试字体转换为 TTF。');
- if(compactFont)fontBytes=compactReportFont(fontBytes,REPORT_CHARACTERS+JSON.stringify({records:completed,batch,title}));
+ if(compactFont)fontBytes=compactReportFont(fontBytes,REPORT_CHARACTERS+JSON.stringify({records:completed,batch,title,translations:Array.from(drafts?.values()||[])}));
  const doc=await PDFDocument.create();doc.registerFontkit(fontkit);
  // Dynamic fontkit subsets lose some CJK outlines. The static TTF has already
  // been compacted with original glyph IDs and complete composite dependencies.
  // Embed that font whole; no document text leaves this browser.
  const font=await doc.embedFont(fontBytes,{subset:false});const supported=new Set(font.getCharacterSet());
- if(chinese)return renderChineseReport({doc,font,plan,batch,title,wrap:wrapReportText,kind});
+ if(chinese)return renderChineseReport({doc,font,plan,batch,title,wrap:wrapReportText,kind,drafts});
  doc.setTitle(title);doc.setAuthor('PaperLens');doc.setSubject('Automatic source candidates; unreviewed; scientific accuracy not independently evaluated');
  const allPages=[],overviewPages=[],entryLinks=[],outlines=[];let page,y,phase='overview';
  function checkGlyphs(text){for(const ch of Array.from(text))if(!supported.has(ch.codePointAt(0)))throw Error('报告字体缺少 Unicode U+'+ch.codePointAt(0).toString(16).toUpperCase()+'；原文未改写，请补齐字体覆盖后重试。');}
@@ -264,9 +264,9 @@ export async function readingPDF(records,{fontBytes,batch,fetchImpl=globalThis.f
 }
 
 /** Three independently readable PDFs; one font fetch, compact glyphs, original evidence intact. */
-export async function readingPDFBundle(records,{fontBytes,batch,fetchImpl=globalThis.fetch,onReady}={}){
+export async function readingPDFBundle(records,{fontBytes,batch,fetchImpl=globalThis.fetch,onReady,drafts}={}){
  const start=performance.now();if(fontBytes===undefined){const r=await fetchImpl('/api/report-font?revision=2',{credentials:'same-origin'});if(!r.ok)throw Error('报告字体读取失败（HTTP '+r.status+'）');fontBytes=new Uint8Array(await r.arrayBuffer());}else if(fontBytes?.arrayBuffer)fontBytes=new Uint8Array(await fontBytes.arrayBuffer());
- const titles={combined:'PaperLens 主题对比与逐篇阅读报告',overview:'PaperLens 主题对比报告',papers:'PaperLens 逐篇阅读报告'},compact=compactReportFont(fontBytes,REPORT_CHARACTERS+JSON.stringify({records,batch,titles})),files={};
- for(const [kind,name]of [['combined','report.pdf'],['overview','overview.pdf'],['papers','papers.pdf']]){files[name]=await readingPDF(records,{fontBytes:compact,batch,title:titles[kind],kind,compactFont:false});if(name==='report.pdf')await onReady?.(files[name]);}
+ const titles={combined:'PaperLens 主题对比与逐篇阅读报告',overview:'PaperLens 主题对比报告',papers:'PaperLens 逐篇阅读报告'},compact=compactReportFont(fontBytes,REPORT_CHARACTERS+JSON.stringify({records,batch,titles,translations:Array.from(drafts?.values()||[])})),files={};
+ for(const [kind,name]of [['combined','report.pdf'],['overview','overview.pdf'],['papers','papers.pdf']]){files[name]=await readingPDF(records,{fontBytes:compact,batch,title:titles[kind],kind,compactFont:false,drafts});if(name==='report.pdf')await onReady?.(files[name]);}
  return {files,metrics:{pdf_generation_ms:Math.round(performance.now()-start),font_bytes:fontBytes.byteLength,compact_font_bytes:compact.byteLength,pdf_bytes:files['report.pdf'].size}};
 }
