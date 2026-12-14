@@ -22,7 +22,8 @@
  </aside>
  <div class="app-shell">
   <header class="topbar"><div class="topbar-left"><button class="icon-button menu-button" id="menu-toggle" aria-label="打开导航" aria-expanded="false" aria-controls="sidebar"><span data-icon="menu"></span></button><span class="breadcrumb">研究工作台 <span>/</span> <strong id="route-label">文献检索</strong></span></div><div class="topbar-right"><span class="connection" id="connection"><span class="small-dot"></span>正在连接</span><span class="privacy"><span data-icon="lock"></span>仅你可见</span><span class="user-avatar" aria-label="个人工作区"><span data-icon="user"></span></span></div></header>
-  <main id="content" tabindex="-1"><div class="loading-state" role="status">正在打开你的研究工作台…</div></main>
+  <div id="startup-error" class="error-box" role="alert" hidden><span></span> <button class="btn" data-action="retry-load">重试连接</button></div>
+  <main id="content" tabindex="-1"><div class="loading-state" role="status"><span>正在打开你的研究工作台…</span> <a class="btn" href="/">重新打开</a></div></main>
   <footer class="app-footer"><span>PaperLens · 让每一条研究记录，都能回到原文。</span><span>半自动研究工具 · 不保证字段完整性</span></footer>
  </div>
  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -53,5 +54,5 @@
  </dialog>
  <input type="file" id="paper-upload" accept="application/pdf,.pdf" multiple hidden>
  <input type="file" id="record-upload" accept=".jsonl,.json,application/json" hidden>
- <script type="module" src="/workspace.js"></script>
+ <script type="module" src="/startup.js"></script>
 </body></html>

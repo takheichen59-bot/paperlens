@@ -22,6 +22,18 @@ const route=(path,method='GET',value)=>researchApi(new Request('https://test'+pa
 await test('Research records persist and round-trip through the API',async()=>{const r=clone(sample);r.id='local:qa';r.paper_id='local:qa';let response=await route('/api/research/record','PUT',r);assert.equal(response.status,201);response=await route('/api/research/record?id=local%3Aqa');const read=await response.json();assert.equal(read.paper_id,'local:qa');validateResearch(read);});
 await test('API rejects invalid scientific evidence without creating a record',async()=>{const r=clone(sample);r.id='local:bad';r.paper_id='local:bad';r.source_snippets[0].text='bad';assert.equal((await route('/api/research/record','PUT',r)).status,400);assert.equal((await route('/api/research/record?id=local%3Abad')).status,404);});
 await test('Saved record summaries appear in the workspace index',async()=>{const r=await route('/api/research/index');const data=await r.json();assert.equal(r.status,200);assert.ok(data.records.some(r=>r.id==='local:qa'));assert.ok(data.records.length>=20);});
+await test('Compact library preserves identities, availability and counts without transferring the full reading layer',async()=>{
+ const response=await researchApi(new Request('https://test/api/research/index',{headers:{'X-PaperLens-View':'library-row-v1'}}),{BUCKET},index);
+ const light=await response.json(),full=await(await route('/api/research/index')).json();
+ assert.deepEqual(light.records.map(r=>r.id),full.records.map(r=>r.id));
+ assert.equal(light.cursor,full.cursor);
+ for(const [i,r] of light.records.entries()){
+  assert.equal(r.snippet_count,full.records[i].source_snippets?.length||0);
+  assert.equal(r.reading_card?.evidence,undefined);assert.equal(r.raw_blocks,undefined);
+  assert.deepEqual(r.review,full.records[i].review);
+ }
+ assert.ok(JSON.stringify(light).length<JSON.stringify(full).length);
+});
 await test('Review saves separately; stale revisions are rejected',async()=>{const pid=sample.paper_id,path='/api/research/review?paper_id='+encodeURIComponent(pid);const original=JSON.stringify(sample);let r=await route(path,'PUT',{decision:'reviewed',edits:{findings:'Human revision'},note:'Checked against PDF',revision:null});assert.equal(r.status,200);const review=await r.json();assert.ok(review.revision);r=await route(path);assert.equal((await r.json()).edits.findings,'Human revision');r=await route(path,'PUT',{decision:'reviewed',edits:{findings:'stale overwrite'},revision:null});assert.equal(r.status,409);assert.equal(JSON.stringify(sample),original);});
 await test('Newly imported local records support review by explicit record ID',async()=>{let r=await route('/api/research/review?paper_id=local%3Aqa','PUT',{record_id:'local:qa',decision:'needs_review',edits:{materials:['graphene']},revision:null});assert.equal(r.status,200);r=await route('/api/research/review?paper_id=local%3Amissing','PUT',{record_id:'missing',decision:'reviewed',edits:{},revision:null});assert.equal(r.status,404);});
 await test('Full bundle refuses missing PDF or science artifacts',async()=>assert.equal((await route('/api/research/bundle')).status,503));

@@ -26,6 +26,24 @@ async function rArtifactPublish(bucket,name,bytes,sha){
 }
 async function rBody(request,max=3000000){if(Number(request.headers.get('content-length'))>max)throw Error('Request too large');const reader=request.body?.getReader();if(!reader)throw Error('Body required');let size=0,text='';const decoder=new TextDecoder('utf-8',{fatal:true});try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();throw Error('Request too large');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();return {text,value:JSON.parse(text)};}finally{reader.releaseLock();}}
 
+// The library only needs labels and field availability. Detail and export still
+// read the full record. Preserve the default index contract for other callers.
+function libraryRow(r){
+ const {id,paper_id,pdf_hash,meta,materials,status,review,reading_card:c}=r;
+ const row={id,paper_id,pdf_hash,meta,materials,status,review,index_view:'library-row-v1',
+  snippet_count:r.source_snippets?.length||0,
+  source_snippets:(r.source_snippets||[]).filter(s=>s.field==='findings').slice(0,1)};
+ if(c){
+  const g=c.source_review;
+  row.reading_card={title:c.title,objects:(c.objects||[]).map(({name,role})=>({name,role})),
+   fields:c.fields,source_review:g?{title_zh:g.title_zh}:null};
+  row.guided_fields=['methods','findings','conclusion'].filter(k=>g?.[k]?.length);
+ }else{
+  row.available_fields=['methods','findings','conclusions'].filter(k=>r[k]?.length);
+ }
+ return row;
+}
+
 export async function researchApi(request,env={},index={records:[],artifacts:{}}){
  const url=new URL(request.url),bucket=env.BUCKET,path=url.pathname,id=url.searchParams.get('id')||url.searchParams.get('paper_id')||'';
  if(!bucket)return rReply({error:'Research storage unavailable'},503);
@@ -33,7 +51,12 @@ export async function researchApi(request,env={},index={records:[],artifacts:{}}
   if(path==='/api/research/index'&&request.method==='GET'){
    const listed=await bucket.list({prefix:'research/records/',limit:20,...(url.searchParams.get('cursor')?{cursor:url.searchParams.get('cursor')}:{})});
    const rows=await Promise.all(listed.objects.map(o=>rRead(bucket,o.key)));const storedIds=new Set(listed.objects.map(o=>decodeURIComponent(o.key.split('/').pop().replace(/\.json$/,''))));const merged=new Map();for(const r of [...(!url.searchParams.get('cursor')?index.records.filter(r=>!storedIds.has(r.id)):[]),...rows.filter(Boolean).map(researchSummary)])merged.set(r.paper_id,r);
-   const records=[...merged.values()];for(const r of records){const review=await rRead(bucket,rReview(r.paper_id));r.review=review?(review.pdf_hash===r.pdf_hash?review:{...review,edits:{},decision:'needs_review',stale:true,note:'PDF 版本已变更；旧修订未应用，请重新复核。'}):null;}return rReply({records,cursor:listed.truncated?listed.cursor:null,seed_count:index.records.length});
+   const records=[...merged.values()];await Promise.all(records.map(async r=>{
+    const review=await rRead(bucket,rReview(r.paper_id));
+    r.review=review?(review.pdf_hash===r.pdf_hash?review:{...review,edits:{},decision:'needs_review',stale:true,note:'PDF 版本已变更；旧修订未应用，请重新复核。'}):null;
+   }));
+   const compact=request.headers.get('X-PaperLens-View')==='library-row-v1';
+   return rReply({records:compact?records.map(libraryRow):records,cursor:listed.truncated?listed.cursor:null,seed_count:index.records.length});
   }
   if(path==='/api/research/record'&&request.method==='GET'){
    if(!id||id.length>160)return rReply({error:'Invalid paper ID'},400);const record=await rRead(bucket,rRecord(id));return record?rReply(record):rReply({error:'Scientific record not found'},404);
