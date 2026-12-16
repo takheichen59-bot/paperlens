@@ -1,3 +1,4 @@
+import {storyKey} from './cantonese-story.js';
 import {chineseReadingPlan} from './reading-chinese.js';
 import {scientificDisplayTitle} from './research-reading.js';
 const re=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -18,6 +19,13 @@ export function renderReadingCard(r){
  if(p.boundaries.length)html+=`<section class="record-section"><h2>怎么理解这些结果</h2>${p.boundaries.map(i=>`<p>${re(i.text)}</p>${sourceChips(c,i.evidence_ids)}`).join('')}</section>`;
  if(p.numbers.length)html+=`<section class="record-section"><h2>数字要放在什么条件下看</h2><div class="table-wrap"><table class="reader-numbers"><thead><tr><th>说的是什么</th><th>数值</th><th>条件和出处</th></tr></thead><tbody>${p.numbers.map(n=>`<tr><td>${re(n.object)} · ${re(n.quantity)}</td><td>${re(n.value)} ${re(n.unit)}</td><td>${re(n.conditions)} · ${re(n.ownership)}${sourceChips(c,n.evidence_ids)}</td></tr>`).join('')}</tbody></table></div></section>`;
  html+=`<details class="reader-audit"><summary>查看英文原句和原始自动结果</summary><p>点击上面的页码可以打开对应原文。中文说明和自动提取分开保存，均需要核对。</p><p>英文证据 ${c.evidence.length} 条；阅读版本 ${re(c.version)}。</p><button class="btn small" data-detail-tab="record">查看原始自动结果</button><button class="btn small" data-detail-tab="review">记录我的核对意见</button></details>`;
+ const story=r[storyKey];
+ if(story){
+  const intro=story.parts.map(({label,items,hint})=>`<section class="record-section reader-section"><h2>${re(label)}</h2>
+   ${items.length?(hint?'<p class="hint">'+re(hint)+'</p>':'')+items.map(i=>'<p>'+(i.source_excerpt?'原文摘錄 · ':'')+re(i.text)+'</p>'+sourceChips(c,i.evidence_ids)).join(''):'<p>暫時搵唔到足夠原文解答。</p>'}</section>`).join('');
+  const a=story.analogy;
+  html='<div class="reader-notice-story story-status">'+re(story.notice)+'</div>'+(story.model?'':'<button class="btn small" data-story-copy>複製廣東話講解指令同原句</button><p class="hint">只會複製到剪貼簿。貼去其他服務之前，請確認你有權分享原文。</p>')+intro+(a?'<section class="record-section"><h2>打個比喻 · 只供理解</h2><p>'+re(a.text)+'</p>'+sourceChips(c,a.evidence_ids)+'</section>':'')+'<details open><summary>查看原有閱讀卡同提取紀錄</summary>'+html+'</details>';
+ }
  return html;
 }
 export function renderReadingInspector(r,id){const c=r.reading_card,e=c?.evidence.find(e=>e.id===id)||c?.evidence[0];if(!e)return '';const raw=new Map(r.raw_blocks.map(b=>[b.block_id,b]));return `<aside class="evidence-inspector" id="evidence-inspector"><div class="inspector-header">阅读证据回查</div><div class="inspector-body"><div class="inspector-meta">原论文 p.${e.pages.join('、')} · 规范化原文</div><blockquote class="inspector-quote">${re(e.text)}</blockquote><button class="btn small" data-view-pdf="${re(r.id)}" data-page="${e.pages[0]}">打开对应原文页</button><p class="inspector-footnote">规范化文本已映射到原始字符区间；定位校验不证明中文解释或科学归属正确。</p><details class="candidates-details"><summary>原始片段与字符位置</summary>${e.parts.map(p=>`<p class="hash">p.${p.page} · ${re(p.block_id)} · ${p.start}–${p.end}</p><pre class="reader-raw">${re(Array.from(raw.get(p.block_id).text).slice(p.start,p.end).join(''))}</pre>`).join('')}</details><details class="candidates-details"><summary>文件与阅读版本</summary><p class="hash">${re(r.pdf_hash)}<br>${re(c.version)}</p></details></div><div id="pdf-container"></div></aside>`;}

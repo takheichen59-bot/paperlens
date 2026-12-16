@@ -54,8 +54,8 @@ export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='
  const labels={question:'研究问题',methods:'研究方法',findings:'主要发现',conclusions:'作者结论',limitations:'研究局限',context:'背景',objects:'研究对象'};
  const overview=newPage();outlines.push({title:'从这里开始读',page:overview});
  small(title,{size:22,color:C.accent,leading:29,after:6});
- const count=plan.filter(p=>p.chinese.guide).length;
- const status=count+' 篇有助手整理的中文导读，均待核对。';
+ const count=plan.filter(p=>p.chinese.guide||p.chinese.story?.model).length;
+ const status=count+' 篇有中文导读或裝置端廣東話故事，均待核对。';
  small((batch?.query?'检索式：'+batch.query+'    /    ':'')+'本次整理 '+plan.length+' 篇。'+(count?status:'')+
   (count<plan.length?'无导读的论文保留原文摘录，选句可能不完整。':''),{size:10.5,after:8});
  if(batch){
@@ -68,7 +68,7 @@ export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='
  for(const [i,p] of plan.entries()){
   const point=mainPoint(p.chinese),tag=p.chinese.guide?.article_label||(p.chinese.review?'综述或观点':'研究论文');
   const line=(i+1)+'   '+p.title;
-  const note=point?(p.chinese.guide?'':labels[point.key]+'原文摘录  ')+point.item.text:'缺少正文证据，请核对原始论文。';
+  const note=point?((p.chinese.guide||p.chinese.story?.model)?'':labels[point.key]+'原文摘录  ')+point.item.text:'缺少正文证据，请核对原始论文。';
   const rows=lines(line,12,W-26),body=lines(note,10.5,W-26);
   const h=rows.length*17+body.length*15+40;
   ensure(h+8);
@@ -115,11 +115,26 @@ export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='
   const first=newPage('先看懂 · 第 '+(i+1)+' 篇    /    '+(g?.article_label||(review?'综述或观点':'研究论文')));
   starts.set(p,first);outlines.push({title:p.title,page:first});
   small(p.title,{size:17,color:C.ink,leading:23,after:6});
-  small(p.id+'    /    '+(g?'助手中文导读，尚待核对':'原文题目与原句摘录，未经翻译或复核')+'    /    打开原始论文',{size:9.5,color:C.accent,uri:sourceUri(p),after:9});
+  small(p.id+'    /    '+(g?'廣東話導讀':'原文题目 · 廣東話導讀')+'    /    打开原始论文',{size:9.5,color:C.accent,uri:sourceUri(p),after:9});
   const f=p.fields;
   function show(name,field,tone='fact'){
    if(field?.items.length)field.items.forEach(item=>card(name+(item.source_excerpt?' · 原文摘录':''),[item],p,{tone}));
   }
+  const story=p.chinese.story;
+  if(story){
+   small(story.notice,{after:10});
+   for(const part of story.parts){
+    if(!part.items.length){
+     small(part.label+'  暫時搵唔到足夠原文解答。',{after:9});
+     continue;
+    }
+    for(const [idx,item] of part.items.entries()){
+     card(part.label+(item.source_excerpt?' · 原文摘录':''),[item],p,{note:idx?'':part.hint});
+    }
+    if(part.key==='question')show('研究對象',f.objects);
+    if(part.key==='methods'&&story.analogy)card('打個比喻 · 只供理解',[story.analogy],p,{tone:'warm'});
+   }
+  }else{
   show('这篇想弄清什么',f.question);
   show('研究对象',f.objects);
   show(review?'作者关注哪些研究':'作者怎么做',f.methods);
@@ -127,9 +142,10 @@ export async function renderChineseReport({doc,font,plan,batch,title,wrap,kind='
   show(review?'已有研究进展':'主要发现',f.findings);
   show('背景或讨论',f.context);
   show(review?'作者的判断':'如何理解结果',f.conclusions);
+  }
   if(p.chinese.numbers.length)show('关键数字',{items:p.chinese.numbers});
   show('解读时要注意',{items:p.chinese.boundaries},'neutral');
-  show('作者提到的局限',f.limitations,'neutral');
+  if(!story)show('作者提到的局限',f.limitations,'neutral');
   if(!g){
    const missing=['question','methods','findings','conclusions'].filter(k=>!f[k].items.length&&!(review&&['methods','findings'].includes(k)));
    if(missing.length)small('未单独定位的栏目：'+missing.map(k=>labels[k]).join('、')+'。请点击上方原文链接核对。');
