@@ -399,6 +399,7 @@ await writeFile(dir+'/reading-specs.json',JSON.stringify(syntheticReadingRecords
                         direct_text=''.join(p.get_text() for p in doc)
                         assert '主题对比' in direct_text and '原文题目' in direct_text
                         normalized=''.join(direct_text.split())
+                        assert '點解會研究呢個問題？' in normalized and '未能生成完整廣東話故事' in normalized
                         assert '26.5GPa' in normalized and 'Weobserved' in normalized and '原文摘录' in normalized
                         assert '还没有整理出可靠的中文发现说明' not in normalized
                     results.append({'name':'Actual batch PDF contains the synthetic measured result and source labels, not just heading text','status':'PASS'})
